@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1 — 2026-12-28
+
+- Refresh npm package metadata so the npmjs.com package page displays the packaged README. No functional changes.
+
 ## 0.3.0
 
 - Initial release under the npm package name `dsh-session-spyglass` with the brand name **Session Spyglass** (renamed from local `dsh-glance` because that npm name was already taken).

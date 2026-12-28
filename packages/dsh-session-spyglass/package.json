@@ -1,6 +1,6 @@
 {
   "name": "dsh-session-spyglass",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "type": "module",
   "description": "An always-present session-status bubble for the DSH Web GUI: a solid coloured disc whose number counts the most urgent kind of session (waiting on you > unread completion > running) while there is work, and a quiet three-dot speech bubble that lists the five most recent sessions when idle.",
   "license": "MIT",
