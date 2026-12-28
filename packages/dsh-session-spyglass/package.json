@@ -1,0 +1,64 @@
+{
+  "name": "dsh-session-spyglass",
+  "version": "0.3.0",
+  "type": "module",
+  "description": "An always-present session-status bubble for the DSH Web GUI: a solid coloured disc whose number counts the most urgent kind of session (waiting on you > unread completion > running) while there is work, and a quiet three-dot speech bubble that lists the five most recent sessions when idle.",
+  "license": "MIT",
+  "icon": "./icon.svg",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gintamamadao/dsh-session-spyglass.git",
+    "directory": "packages/dsh-session-spyglass"
+  },
+  "homepage": "https://github.com/gintamamadao/dsh-session-spyglass#readme",
+  "bugs": {
+    "url": "https://github.com/gintamamadao/dsh-session-spyglass/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "dsh": "^0.4.0-rc.1"
+  },
+  "exports": {
+    ".": "./dist/index.js",
+    "./client": "./dist/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "docs",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-session-status"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node ../../scripts/build-package.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "prepack": "node ../../scripts/build-package.mjs"
+  }
+}

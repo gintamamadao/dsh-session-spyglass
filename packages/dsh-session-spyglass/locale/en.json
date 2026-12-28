@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Session Spyglass",
+    "description": "An always-present bubble in the top-right corner: with pending work it is a solid coloured disc showing the count of the most urgent kind of session; when idle it is a quiet three-dot speech bubble. The panel always lists the five most recent sessions.",
+    "detail": "docs/DETAIL.md"
+  }
+}

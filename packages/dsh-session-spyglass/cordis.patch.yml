@@ -1,0 +1,5 @@
+# dsh-session-spyglass: 状态检查面板
+# 插入一行宿主插件；浏览器半侧由 package.json 的 dsh.client 声明。
+- insert:
+    - id: dsh-glance
+      name: 'dsh-session-spyglass'
