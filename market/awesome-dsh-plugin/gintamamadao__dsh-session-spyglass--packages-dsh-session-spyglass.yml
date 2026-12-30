@@ -2,5 +2,5 @@ url: https://github.com/gintamamadao/dsh-session-spyglass/tree/main/packages/dsh
 name: gintamamadao/dsh-session-spyglass#dsh-session-spyglass
 category: ui
 description:
-  en: 'A persistent bubble in the top-right corner that counts the most urgent session state (waiting on you, unread completion, or running), with a panel listing the five most recent sessions and jumping to them.'
-  zh: '右上角常驻会话状态气泡，按最紧急类别显示等你处理、完成未读与运行中的会话数量，展开可查看并跳转最近 5 条会话。'
+  en: 'A session-status bubble in the top-right of DSH: shows the most urgent count (waiting, unread, or running) and opens a panel of active and recent sessions for quick navigation.'
+  zh: 'DSH 右上角的会话状态气泡：按最紧急类别显示等你处理、完成未读或运行中的数量，点击即可查看会话并快速跳转。'

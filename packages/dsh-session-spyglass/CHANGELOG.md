@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Tightened plugin descriptions across npm, locales, and the market entry, and refreshed the README and bundled detail guide for accuracy, concision, and readability.
+
 ## 0.3.1 — 2026-12-28
 
 - Refresh npm package metadata so the npmjs.com package page displays the packaged README. No functional changes.

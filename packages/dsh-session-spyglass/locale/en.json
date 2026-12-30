@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Session Spyglass",
-    "description": "An always-present bubble in the top-right corner: with pending work it is a solid coloured disc showing the count of the most urgent kind of session; when idle it is a quiet three-dot speech bubble. The panel always lists the five most recent sessions.",
+    "description": "Shows a session-status bubble in the top-right corner of the DSH Web interface: the most urgent count (Waiting for you > Unread > Running) while sessions are active, or a three-dot bubble when idle. Click to view counts, active sessions, and the five most recent ones, then jump to a session. Drag to reposition or press Esc to close; uses existing client session state, makes no network requests, and stores only the bubble position locally.",
     "detail": "docs/DETAIL.md"
   }
 }
