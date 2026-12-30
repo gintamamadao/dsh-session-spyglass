@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.2 — 2026-12-30
 
 - Tightened plugin descriptions across npm, locales, and the market entry, and refreshed the README and bundled detail guide for accuracy, concision, and readability.
 
