@@ -119,10 +119,13 @@ function interactionField(
     : undefined
 }
 
-export function waitingLabel(kind: unknown): string {
-  if (kind === 'approval') return '等你授权'
-  if (kind === 'question' || kind === 'plan-review') return '等你回答'
-  return '等你处理'
+export type WaitingKey = 'waitingApproval' | 'waitingAnswer' | 'waitingGeneric'
+
+/** 把官方交互类型映射到文案键，由界面层按当前语言翻译。 */
+export function waitingKey(kind: unknown): WaitingKey {
+  if (kind === 'approval') return 'waitingApproval'
+  if (kind === 'question' || kind === 'plan-review') return 'waitingAnswer'
+  return 'waitingGeneric'
 }
 
 /**
@@ -206,7 +209,7 @@ export function classify(
     const at = tracker.map.get(row.id)!.at
     out.push({
       id: row.id,
-      title: (row.meta && (row.meta.displayTitle || row.meta.title)) || '未命名会话',
+      title: (row.meta && (row.meta.displayTitle || row.meta.title)) || '',
       cwd: row.meta && row.meta.cwd ? row.meta.cwd.split('/').filter(Boolean).pop() || '' : '',
       state: rowState,
       since: at,
@@ -243,14 +246,22 @@ export function listRecent(sessions: SessionsSnapshot | undefined, limit: number
   return out.slice(0, limit)
 }
 
-export function ago(ts: number, now: number): string {
+export type AgoUnit = 'second' | 'minute' | 'hour' | 'day'
+
+export interface AgoValue {
+  n: number
+  unit: AgoUnit
+}
+
+/** 返回时长的数值与单位，由界面层按当前语言格式化。 */
+export function agoValue(ts: number, now: number): AgoValue {
   const sec = Math.max(0, Math.round((now - ts) / 1000))
-  if (sec < 60) return `${sec} 秒`
+  if (sec < 60) return { n: sec, unit: 'second' }
   const min = Math.floor(sec / 60)
-  if (min < 60) return `${min} 分钟`
+  if (min < 60) return { n: min, unit: 'minute' }
   const hr = Math.floor(min / 60)
-  if (hr < 24) return `${hr} 小时`
-  return `${Math.floor(hr / 24)} 天`
+  if (hr < 24) return { n: hr, unit: 'hour' }
+  return { n: Math.floor(hr / 24), unit: 'day' }
 }
 
 export function readPos(storage: Pick<Storage, 'getItem'> = window.localStorage): Position {
@@ -294,7 +305,6 @@ export interface BoardSummary {
   numText: string
   numSize: number
   hidden: number
-  label: string
 }
 
 export function summarizeRows(rows: readonly GlanceRow[]): BoardSummary {
@@ -308,12 +318,7 @@ export function summarizeRows(rows: readonly GlanceRow[]): BoardSummary {
   const numText = shown > 99 ? '99+' : String(shown)
   const numSize = numText.length > 2 ? 11 : numText.length > 1 ? 13 : 15
   const hidden = Math.max(0, rows.length - MAX_ROWS)
-  const labelParts: string[] = []
-  if (waitingCount) labelParts.push(`等你处理 ${waitingCount}`)
-  if (unreadCount) labelParts.push(`完成未读 ${unreadCount}`)
-  if (runningCount) labelParts.push(`运行中 ${runningCount}`)
-  const label = idle ? '没有进行中的会话，点开看最近会话' : labelParts.join('，')
-  return { waitingCount, unreadCount, runningCount, level, idle, shown, numText, numSize, hidden, label }
+  return { waitingCount, unreadCount, runningCount, level, idle, shown, numText, numSize, hidden }
 }
 
 export function selectRecentOnly(

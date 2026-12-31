@@ -19,7 +19,7 @@ import {
   LEGACY_ACK_KEY,
   MAX_ROWS,
   RECENT_LIMIT,
-  ago,
+  agoValue,
   clampPos,
   classify,
   computePanelLayout,
@@ -28,7 +28,7 @@ import {
   savePos,
   selectRecentOnly,
   summarizeRows,
-  waitingLabel,
+  waitingKey,
 } from './logic.js'
 import type {
   GlanceTracker,
@@ -67,9 +67,7 @@ interface GlanceClientContext {
   slots: SlotsService
   sessions?: { list?: SnapshotSource<SessionsSnapshot> }
   uiSession?: {
-    sessionStatus?: SnapshotSource<Map<string, SessionStatus>> & {
-      mark?: (id: string, read: boolean) => Promise<unknown> | void
-    }
+    sessionStatus?: SnapshotSource<Map<string, SessionStatus>>
   }
   uiWorkspace?: { openSession?: (id: string) => void }
 }
@@ -88,7 +86,6 @@ interface RowNodeInfo {
   dot: string
   meta: string
   time: string
-  unread?: boolean
   subagents?: number
 }
 
@@ -111,18 +108,31 @@ interface UseDragResult {
     const STYLE_ID = 'dsh-glance-style'
     const PANEL_ID = 'dsh-glance-panel'
 
-    /** 分栏文案：跟随 DSH 语言切换；locale 不可用时逐条退回中文 */
+    /** 全部界面文案：跟随 DSH 语言切换；locale 不可用时逐条退回中文 */
     const NS = 'dsh-glance'
-    const PANEL_TEXT: Record<'zh' | 'en', Record<string, string>> = {
+    export const MESSAGES: Record<'zh' | 'en', Record<string, string>> = {
       zh: {
         title: '会话总览',
         waiting: '等你处理',
         done: '完成未读',
         running: '运行中',
         recent: '最近会话',
-        markRead: '标为已读',
         noActive: '没有进行中的会话',
         empty: '还没有用过的会话',
+        emptyRecent: '还没有用过的会话（最多显示 {n} 条）',
+        idleHint: '没有进行中的会话，点开看最近会话',
+        waitingApproval: '等你授权',
+        waitingAnswer: '等你回答',
+        waitingGeneric: '等你处理',
+        summaryJoin: '，',
+        subagents: '· {n} 子代理',
+        moreHidden: '还有 {n} 条未显示',
+        untitled: '未命名会话',
+        statusBoard: '会话状态板',
+        agoSecond: '{n} 秒',
+        agoMinute: '{n} 分钟',
+        agoHour: '{n} 小时',
+        agoDay: '{n} 天',
       },
       en: {
         title: 'Session overview',
@@ -130,18 +140,55 @@ interface UseDragResult {
         done: 'Unread',
         running: 'Running',
         recent: 'Recent sessions',
-        markRead: 'Mark as read',
         noActive: 'Nothing running',
         empty: 'No sessions yet',
+        emptyRecent: 'No sessions yet (up to {n} shown)',
+        idleHint: 'No sessions in progress. Open to see recent sessions',
+        waitingApproval: 'Waiting for your approval',
+        waitingAnswer: 'Waiting for your answer',
+        waitingGeneric: 'Waiting for you',
+        summaryJoin: ', ',
+        subagents: '· {n} subagent(s)',
+        moreHidden: '{n} more not shown',
+        untitled: 'Untitled session',
+        statusBoard: 'Session status board',
+        agoSecond: '{n}s',
+        agoMinute: '{n}m',
+        agoHour: '{n}h',
+        agoDay: '{n}d',
       },
     }
     let translate: Translate = () => undefined
-    function tr(key: string, fallback: string): string {
+    function tr(key: string, fallback: string, params?: Record<string, string | number>): string {
+      let text: string
       try {
-        return translate(key) || fallback
+        text = translate(key) || fallback
       } catch {
-        return fallback
+        text = fallback
       }
+      if (params) {
+        for (const [name, value] of Object.entries(params)) {
+          text = text.replaceAll(`{${name}}`, String(value))
+        }
+      }
+      return text
+    }
+    /** 按当前语言取文案；locale 缺失或某个键没翻译时退回中文。 */
+    function tx(key: string, params?: Record<string, string | number>): string {
+      return tr(key, MESSAGES.zh[key] ?? key, params)
+    }
+    function waitingText(kind: unknown): string {
+      return tx(waitingKey(kind))
+    }
+    const AGO_KEYS = {
+      second: 'agoSecond',
+      minute: 'agoMinute',
+      hour: 'agoHour',
+      day: 'agoDay',
+    } as const
+    function agoText(ts: number, now: number): string {
+      const { n, unit } = agoValue(ts, now)
+      return tx(AGO_KEYS[unit], { n })
     }
 
     const T = {
@@ -351,19 +398,6 @@ interface UseDragResult {
       return host ? ReactDOM.createPortal(children, host) : null
     }
 
-    /** 复用内置阅读记录：标为已读会同步到侧栏和会话行菜单 */
-    function markRead(ctx: GlanceClientContext, id: string): void {
-      try {
-        // mark() 是 async：未同步或宿主拒绝时它是 reject 而不是 throw，必须自己收掉
-        const pending = ctx.uiSession?.sessionStatus?.mark?.(id, false)
-        if (pending && typeof (pending as Promise<unknown>).catch === 'function') {
-          (pending as Promise<unknown>).catch(() => {})
-        }
-      } catch {
-        /* 阅读记录未同步或宿主不支持时保持原状 */
-      }
-    }
-
     /**
      * 会话面板里的「会话总览」分栏：三色计数 + 活跃会话 + 最近 5 条。
      * 只有面板真的渲染它时才算「面板在」，气泡据此让位。
@@ -407,13 +441,14 @@ interface UseDragResult {
       }
 
       const head: SummaryItem[] = [
-        waitingCount ? { key: 'w', n: waitingCount, text: '等你处理', color: T.waiting } : null,
-        unreadCount ? { key: 'u', n: unreadCount, text: '完成未读', color: T.done } : null,
-        runningCount ? { key: 'r', n: runningCount, text: '运行中', color: T.running } : null,
+        waitingCount ? { key: 'w', n: waitingCount, text: tx('waiting'), color: T.waiting } : null,
+        unreadCount ? { key: 'u', n: unreadCount, text: tx('done'), color: T.done } : null,
+        runningCount ? { key: 'r', n: runningCount, text: tx('running'), color: T.running } : null,
       ].filter((it): it is SummaryItem => it !== null)
 
-      const rowNode = (item: RowNodeInfo): React.ReactElement =>
-        h(
+      const rowNode = (item: RowNodeInfo): React.ReactElement => {
+        const title = item.title || tx('untitled')
+        return h(
           'div',
           {
             key: item.id,
@@ -432,7 +467,7 @@ interface UseDragResult {
             'button',
             {
               type: 'button',
-              title: item.title,
+              title,
               onClick: () => openSession(item.id),
               style: {
                 display: 'flex',
@@ -454,7 +489,7 @@ interface UseDragResult {
             h(
               'span',
               { style: { flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
-              item.title,
+              title,
               item.cwd ? h('span', { style: { color: T.textTertiary } }, `  ${item.cwd}`) : null,
             ),
             item.meta ? h('span', { style: { color: T.textTertiary, fontSize: 11, flex: '0 0 auto' } }, item.meta) : null,
@@ -473,33 +508,8 @@ interface UseDragResult {
               item.time,
             ),
           ),
-          item.unread
-            ? h(
-                'button',
-                {
-                  type: 'button',
-                  title: tr('markRead', '标为已读'),
-                  'aria-label': tr('markRead', '标为已读'),
-                  onClick: () => markRead(ctx, item.id),
-                  style: {
-                    flex: '0 0 auto',
-                    width: 20,
-                    height: 20,
-                    padding: 0,
-                    border: `1px solid ${T.border}`,
-                    borderRadius: 6,
-                    background: 'transparent',
-                    color: T.textSecondary,
-                    font: 'inherit',
-                    fontSize: 11,
-                    lineHeight: 1,
-                    cursor: 'pointer',
-                  },
-                },
-                '✓',
-              )
-            : null,
         )
+      }
 
       const activeNodes = rows.slice(0, MAX_ROWS).map((r) =>
         rowNode({
@@ -509,12 +519,11 @@ interface UseDragResult {
           dot: r.state === 'waiting' ? T.waiting : r.state === 'done' ? T.done : T.running,
           meta:
             r.state === 'waiting'
-              ? `${waitingLabel(r.kind)}${r.tool ? ` · ${r.tool}` : ''}`
+              ? `${waitingText(r.kind)}${r.tool ? ` · ${r.tool}` : ''}`
               : r.state === 'done'
-                ? tr('done', '完成未读')
-                : tr('running', '运行中'),
-          time: ago(r.since, now),
-          unread: r.state === 'done',
+                ? tx('done')
+                : tx('running'),
+          time: agoText(r.since, now),
         }),
       )
 
@@ -525,8 +534,7 @@ interface UseDragResult {
           cwd: r.cwd,
           dot: T.border,
           meta: '',
-          time: r.updatedAt ? ago(r.updatedAt, now) : '',
-          unread: false,
+          time: r.updatedAt ? agoText(r.updatedAt, now) : '',
         }),
       )
 
@@ -557,7 +565,7 @@ interface UseDragResult {
                   `${it.n} ${it.text}`,
                 ),
               )
-            : h('span', { style: { opacity: 0.8 } }, tr('noActive', '没有进行中的会话')),
+            : h('span', { style: { opacity: 0.8 } }, tx('noActive')),
         ),
         ...activeNodes,
         activeNodes.length && recentNodes.length
@@ -573,7 +581,7 @@ interface UseDragResult {
                   color: T.textTertiary,
                 },
               },
-              tr('recent', '最近会话'),
+              tx('recent'),
             )
           : null,
         ...recentNodes,
@@ -581,7 +589,7 @@ interface UseDragResult {
           ? h(
               'div',
               { style: { padding: '8px 6px', fontSize: 12, color: T.textTertiary } },
-              tr('empty', '还没有用过的会话'),
+              tx('empty'),
             )
           : null,
       )
@@ -692,7 +700,7 @@ interface UseDragResult {
 
       const rows = React.useMemo(() => classify(sessions, status, tracker), [sessions, status])
       const boardSummary = summarizeRows(rows)
-      const { waitingCount, unreadCount, runningCount, level, idle, shown, numText, numSize, hidden, label } = boardSummary
+      const { waitingCount, unreadCount, runningCount, level, idle, shown, numText, numSize, hidden } = boardSummary
       // 没有活跃会话时，面板改为「最近 5 条」，所以气泡本身不再隐藏
       // 最近会话一直算：有活跃会话时作为面板下半段的补充，而不是整块消失
       const recent = React.useMemo(() => listRecent(sessions, RECENT_LIMIT + rows.length), [sessions, rows.length])
@@ -707,10 +715,17 @@ interface UseDragResult {
             : T.running
       // 展开后把三类计数一次列全：气泡只装最急那一类，其余在这里补上
       const summaryItems: SummaryItem[] = [
-        waitingCount ? { key: 'w', n: waitingCount, text: '等你处理', color: T.waiting } : null,
-        unreadCount ? { key: 'u', n: unreadCount, text: '完成未读', color: T.done } : null,
-        runningCount ? { key: 'r', n: runningCount, text: '运行中', color: T.running } : null,
+        waitingCount ? { key: 'w', n: waitingCount, text: tx('waiting'), color: T.waiting } : null,
+        unreadCount ? { key: 'u', n: unreadCount, text: tx('done'), color: T.done } : null,
+        runningCount ? { key: 'r', n: runningCount, text: tx('running'), color: T.running } : null,
       ].filter((it): it is SummaryItem => it !== null)
+      const label = idle
+        ? tx('idleHint')
+        : [
+            waitingCount ? `${tx('waiting')} ${waitingCount}` : '',
+            unreadCount ? `${tx('done')} ${unreadCount}` : '',
+            runningCount ? `${tx('running')} ${runningCount}` : '',
+          ].filter(Boolean).join(tx('summaryJoin'))
 
       const openSession = (id: string): void => {
         try {
@@ -733,15 +748,16 @@ interface UseDragResult {
         color: T.textTertiary,
       }
 
-      const rowNode = (info: RowNodeInfo, index: number): React.ReactElement =>
-        h(
+      const rowNode = (info: RowNodeInfo, index: number): React.ReactElement => {
+        const title = info.title || tx('untitled')
+        return h(
           'button',
           {
             key: info.id,
             ref: index === 0 ? firstRowRef : undefined,
             type: 'button',
             onClick: () => openSession(info.id),
-            title: info.title,
+            title,
             style: {
               display: 'flex',
               alignItems: 'center',
@@ -772,10 +788,10 @@ interface UseDragResult {
           h(
             'span',
             { style: { flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' } },
-            info.title,
+            title,
             info.cwd ? h('span', { style: { color: T.textTertiary } }, `  ${info.cwd}`) : null,
             info.subagents
-              ? h('span', { style: { color: T.textTertiary } }, `  · ${info.subagents} 子代理`)
+              ? h('span', { style: { color: T.textTertiary } }, `  ${tx('subagents', { n: info.subagents })}`)
               : null,
           ),
           info.meta
@@ -787,6 +803,7 @@ interface UseDragResult {
             info.time,
           ),
         )
+      }
 
       const activeRows = rows.slice(0, MAX_ROWS).map((row, index) =>
         rowNode(
@@ -798,11 +815,11 @@ interface UseDragResult {
             dot: row.state === 'waiting' ? T.waiting : row.state === 'done' ? T.done : T.running,
             meta:
               row.state === 'waiting'
-                ? `${waitingLabel(row.kind)}${row.tool ? ` · ${row.tool}` : ''}`
+                ? `${waitingText(row.kind)}${row.tool ? ` · ${row.tool}` : ''}`
                 : row.state === 'done'
-                  ? '完成未读'
-                  : '运行中',
-            time: ago(row.since, now),
+                  ? tx('done')
+                  : tx('running'),
+            time: agoText(row.since, now),
           },
           index,
         ),
@@ -819,7 +836,7 @@ interface UseDragResult {
             cwd: item.cwd,
             dot: T.border,
             meta: '',
-            time: item.updatedAt ? ago(item.updatedAt, now) : '',
+            time: item.updatedAt ? agoText(item.updatedAt, now) : '',
           },
           index,
         ),
@@ -842,16 +859,16 @@ interface UseDragResult {
               color: T.textTertiary,
             },
           },
-          '最近会话',
+          tx('recent'),
         )
 
       const panelBody: React.ReactNode = idle
         ? recentRows.length
-          ? [h('div', { key: 'head', style: headStyle }, '最近会话'), ...recentRows]
+          ? [h('div', { key: 'head', style: headStyle }, tx('recent')), ...recentRows]
           : h(
               'div',
               { style: { padding: 12, fontSize: 12, color: T.textTertiary } },
-              `还没有用过的会话（最多显示 ${RECENT_LIMIT} 条）`,
+              tx('emptyRecent', { n: RECENT_LIMIT }),
             )
         : [
             h(
@@ -873,7 +890,7 @@ interface UseDragResult {
               ? h(
                   'div',
                   { key: 'more', style: { padding: '6px 10px', fontSize: 11, color: T.textTertiary } },
-                  `还有 ${hidden} 条未显示`,
+                  tx('moreHidden', { n: hidden }),
                 )
               : null,
             recentRows.length ? recentDivider('recent-head') : null,
@@ -902,7 +919,7 @@ interface UseDragResult {
                 ref: panelRef,
                 role: 'dialog',
                 tabIndex: -1,
-                'aria-label': idle ? '最近会话' : '会话状态板',
+                'aria-label': idle ? tx('recent') : tx('statusBoard'),
                 onPointerDown: (e) => e.stopPropagation(),
                 style: {
                   position: 'fixed',
@@ -1024,7 +1041,7 @@ interface UseDragResult {
 
     export function apply(ctx: GlanceClientContext): void {
         try {
-          ctx.effect(() => ctx.locale.register(NS, PANEL_TEXT))
+          ctx.effect(() => ctx.locale.register(NS, MESSAGES))
           const bound = ctx.locale.bind(NS)
           translate = (key) => bound(key)
         } catch (err) {
@@ -1048,7 +1065,7 @@ interface UseDragResult {
                 name: 'conversation.session.panel.section',
                 id: 'dsh-glance',
                 order: 20,
-                label: () => tr('title', '会话总览'),
+                label: () => tx('title'),
               },
               (owner) => h(SectionPanel, { ctx, ...owner }),
             )

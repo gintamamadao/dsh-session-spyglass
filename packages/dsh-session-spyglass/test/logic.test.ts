@@ -6,7 +6,7 @@ import {
   EDGE,
   MAX_ROWS,
   POS_KEY,
-  ago,
+  agoValue,
   clampPos,
   classify,
   computePanelLayout,
@@ -15,7 +15,7 @@ import {
   savePos,
   selectRecentOnly,
   summarizeRows,
-  waitingLabel,
+  waitingKey,
 } from '../src/logic.js'
 import type {
   GlanceRow,
@@ -55,13 +55,13 @@ function fakeStorage(initial: Record<string, string> = {}) {
   }
 }
 
-describe('waitingLabel', () => {
-  it('maps interaction kinds to human labels', () => {
-    expect(waitingLabel('approval')).toBe('等你授权')
-    expect(waitingLabel('question')).toBe('等你回答')
-    expect(waitingLabel('plan-review')).toBe('等你回答')
-    expect(waitingLabel('tool')).toBe('等你处理')
-    expect(waitingLabel(undefined)).toBe('等你处理')
+describe('waitingKey', () => {
+  it('maps interaction kinds to translation keys', () => {
+    expect(waitingKey('approval')).toBe('waitingApproval')
+    expect(waitingKey('question')).toBe('waitingAnswer')
+    expect(waitingKey('plan-review')).toBe('waitingAnswer')
+    expect(waitingKey('tool')).toBe('waitingGeneric')
+    expect(waitingKey(undefined)).toBe('waitingGeneric')
   })
 })
 
@@ -166,7 +166,7 @@ describe('classify', () => {
     expect(waitingGhost[0]).toMatchObject({
       id: 'ghost',
       state: 'waiting',
-      title: '未命名会话',
+      title: '',
       cwd: '',
     })
     expect(classify(empty, statuses({ ghost: { running: true } }), tracker)).toEqual([])
@@ -237,13 +237,13 @@ describe('listRecent', () => {
   })
 })
 
-describe('ago', () => {
-  it('formats seconds, minutes, hours and days', () => {
-    expect(ago(0, 59_000)).toBe('59 秒')
-    expect(ago(0, 60_000)).toBe('1 分钟')
-    expect(ago(0, 3_600_000)).toBe('1 小时')
-    expect(ago(0, 86_400_000)).toBe('1 天')
-    expect(ago(1000, 0)).toBe('0 秒')
+describe('agoValue', () => {
+  it('returns the elapsed value and unit', () => {
+    expect(agoValue(0, 59_000)).toEqual({ n: 59, unit: 'second' })
+    expect(agoValue(0, 60_000)).toEqual({ n: 1, unit: 'minute' })
+    expect(agoValue(0, 3_600_000)).toEqual({ n: 1, unit: 'hour' })
+    expect(agoValue(0, 86_400_000)).toEqual({ n: 1, unit: 'day' })
+    expect(agoValue(1000, 0)).toEqual({ n: 0, unit: 'second' })
   })
 })
 
@@ -292,7 +292,6 @@ describe('summarizeRows', () => {
       numText: '2',
       numSize: 15,
       hidden: 0,
-      label: '等你处理 2，完成未读 3，运行中 4',
     })
     expect(summarizeRows(rows.filter((r) => r.state !== 'waiting'))).toMatchObject({
       level: 'done',
@@ -301,14 +300,12 @@ describe('summarizeRows', () => {
     expect(summarizeRows([row('running', 'r1'), row('running', 'r2')])).toMatchObject({
       level: 'running',
       shown: 2,
-      label: '运行中 2',
     })
     expect(summarizeRows([])).toMatchObject({
       level: 'idle',
       idle: true,
       shown: 0,
       numText: '0',
-      label: '没有进行中的会话，点开看最近会话',
     })
   })
 

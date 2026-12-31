@@ -3,7 +3,7 @@ import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { apply, inject } from '../src/client.js'
+import { MESSAGES, apply, inject } from '../src/client.js'
 import type { SessionsSnapshot, SessionStatus } from '../src/logic.js'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -37,7 +37,6 @@ function setup(
 ) {
   const registered: Registered[] = []
   const opened: string[] = []
-  const marked: string[] = []
   const sessionsStore = createStore(sessions)
   const statusStore = createStore(new Map(Object.entries(statusEntries)))
   const ctx: any = {
@@ -55,16 +54,14 @@ function setup(
     },
     sessions: { list: sessionsStore },
     uiSession: {
-      sessionStatus: Object.assign(statusStore, {
-        mark: async (id: string) => { marked.push(id) },
-      }),
+      sessionStatus: statusStore,
     },
     uiWorkspace: { openSession: (id: string) => { opened.push(id) } },
   }
   apply(ctx)
   const overlay = registered.find((entry) => entry.name === 'shell.overlay')!
   const section = registered.find((entry) => entry.name === 'conversation.session.panel.section')!
-  return { ctx, registered, opened, marked, sessionsStore, statusStore, overlay, section }
+  return { ctx, registered, opened, sessionsStore, statusStore, overlay, section }
 }
 
 const roots: Array<{ root: ReturnType<typeof createRoot>; container: HTMLElement }> = []
@@ -91,6 +88,18 @@ afterEach(async () => {
   }
   window.localStorage.clear()
 })
+
+const CJK = /[\u3400-\u9fff]/
+
+function assertNoChinese(root: HTMLElement): void {
+  expect(CJK.test(root.textContent || '')).toBe(false)
+  for (const el of [root, ...Array.from(root.querySelectorAll('*'))]) {
+    for (const name of ['title', 'aria-label']) {
+      const value = el.getAttribute(name)
+      if (value) expect(CJK.test(value)).toBe(false)
+    }
+  }
+}
 
 describe('dsh-glance client module', () => {
   it('declares the DSH client injections', () => {
@@ -124,6 +133,10 @@ describe('dsh-glance client module', () => {
   it('derives the session-panel label from the locale service when available', () => {
     const { registered } = setup({ ids: [], byId: {} }, {}, (key) => `T:${key}`)
     expect(registered[1].options.label()).toBe('T:title')
+  })
+
+  it('keeps the zh and en dictionaries in sync', () => {
+    expect(Object.keys(MESSAGES.en).sort()).toEqual(Object.keys(MESSAGES.zh).sort())
   })
 })
 
@@ -204,21 +217,6 @@ describe('dsh-glance bubble', () => {
     expect(opened).toEqual(['recent'])
   })
 
-  it('marks an unread session as read through the official status service', async () => {
-    const { section, marked } = setup(
-      { ids: ['done'], byId: { done: { displayTitle: '读完了', origin: 'ui' } } },
-      { done: { completionUnread: true } },
-    )
-    const container = mount(section.component)
-    await render(container, section.component, {})
-
-    const markButton = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
-      .find((item) => item.getAttribute('title') === '标为已读')
-    expect(markButton).toBeDefined()
-    await act(async () => { markButton!.click() })
-    expect(marked).toEqual(['done'])
-  })
-
   it('steps aside while the session-panel section is mounted', async () => {
     const { overlay, section } = setup(
       { ids: ['run'], byId: { run: { displayTitle: '正在跑', origin: 'ui', updatedAt: Date.now() } } },
@@ -235,5 +233,104 @@ describe('dsh-glance bubble', () => {
       roots.find((r) => r.container === sectionContainer)!.root.unmount()
     })
     expect(document.querySelector('.dsh-sb-btn')).not.toBeNull()
+  })
+})
+
+describe('dsh-glance English locale', () => {
+  const translate = (key: string): string | undefined => MESSAGES.en[key]
+
+  function englishFixture() {
+    const now = Date.now()
+    return {
+      sessions: {
+        ids: ['w1', 'd1', 'r1', 'untitled', 'child', 'recent'],
+        byId: {
+          w1: { displayTitle: 'Waiting one', cwd: '/home/me/proj', origin: 'ui', updatedAt: now },
+          d1: { displayTitle: 'Done one', cwd: '/tmp/done', origin: 'ui', updatedAt: now },
+          r1: { displayTitle: 'Running one', cwd: '/tmp/run', origin: 'ui', updatedAt: now },
+          untitled: { origin: 'ui', updatedAt: now },
+          child: { parentId: 'w1', origin: 'subagent' },
+          recent: { displayTitle: 'Recent one', cwd: '/tmp/recent', updatedAt: now - 5000 },
+        },
+      },
+      status: {
+        w1: { running: true, pendingInteraction: { key: 'k1', kind: 'approval', toolName: 'bash' } },
+        d1: { completionUnread: true },
+        r1: { running: true },
+        untitled: { completionUnread: true },
+        child: { running: true },
+      },
+    }
+  }
+
+  it('renders the bubble and popup panel entirely in English', async () => {
+    const { sessions, status } = englishFixture()
+    const { overlay, opened } = setup(sessions, status, translate)
+    const container = mount(overlay.component)
+    await render(container, overlay.component)
+
+    const button = document.querySelector<HTMLButtonElement>('.dsh-sb-btn')!
+    expect(button.getAttribute('aria-label')).toBe('Waiting for you 1, Unread 2, Running 1')
+    assertNoChinese(document.body)
+
+    await act(async () => { button.click() })
+    const dialog = document.getElementById('dsh-glance-panel')!
+    expect(dialog.getAttribute('aria-label')).toBe('Session status board')
+    expect(dialog.textContent).toContain('1 Waiting for you')
+    expect(dialog.textContent).toContain('2 Unread')
+    expect(dialog.textContent).toContain('1 Running')
+    expect(dialog.textContent).toContain('Waiting for your approval · bash')
+    expect(dialog.textContent).toContain('1 subagent(s)')
+    expect(dialog.textContent).toContain('Untitled session')
+    expect(dialog.textContent).toContain('Recent one')
+    assertNoChinese(dialog)
+
+    const markRead = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button'))
+      .find((item) => ['Mark as read', '标为已读'].includes(item.getAttribute('title') || ''))
+    expect(markRead).toBeUndefined()
+
+    const row = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button'))
+      .find((item) => item.getAttribute('title') === 'Done one')
+    await act(async () => { row!.click() })
+    expect(opened).toEqual(['d1'])
+  })
+
+  it('renders the idle bubble and empty state in English', async () => {
+    const { overlay } = setup({ ids: [], byId: {} }, {}, translate)
+    const container = mount(overlay.component)
+    await render(container, overlay.component)
+
+    const button = document.querySelector<HTMLButtonElement>('.dsh-sb-btn')!
+    expect(button.getAttribute('aria-label')).toBe('No sessions in progress. Open to see recent sessions')
+    await act(async () => { button.click() })
+
+    const dialog = document.getElementById('dsh-glance-panel')!
+    expect(dialog.getAttribute('aria-label')).toBe('Recent sessions')
+    expect(dialog.textContent).toContain('No sessions yet (up to 5 shown)')
+    assertNoChinese(dialog)
+  })
+
+  it('renders the session-panel section entirely in English without a mark-as-read button', async () => {
+    const { sessions, status } = englishFixture()
+    const { section, opened } = setup(sessions, status, translate)
+    const container = mount(section.component)
+    await render(container, section.component, {})
+
+    expect(container.textContent).toContain('1 Waiting for you')
+    expect(container.textContent).toContain('2 Unread')
+    expect(container.textContent).toContain('1 Running')
+    expect(container.textContent).toContain('Waiting for your approval · bash')
+    expect(container.textContent).toContain('Untitled session')
+    expect(container.textContent).toContain('Recent one')
+    assertNoChinese(container)
+
+    const markRead = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
+      .find((item) => ['Mark as read', '标为已读'].includes(item.getAttribute('title') || ''))
+    expect(markRead).toBeUndefined()
+
+    const row = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
+      .find((item) => item.getAttribute('title') === 'Waiting one')
+    await act(async () => { row!.click() })
+    expect(opened).toEqual(['w1'])
   })
 })
